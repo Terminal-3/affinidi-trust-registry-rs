@@ -297,7 +297,7 @@ impl TrustRecordAdminRepository for T3nStorage {
     }
 
     /// Reads only the filter's authority when it names one
-    /// ([`Self::exact_authority`]).
+    /// (`exact_authority`).
     async fn list_matching(
         &self,
         filter: &TrustRecordFilter,
