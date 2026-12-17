@@ -9,3 +9,5 @@ pub mod fjall_storage;
 pub mod local_storage;
 #[cfg(feature = "storage-redis")]
 pub mod redis_storage;
+#[cfg(feature = "storage-t3n")]
+pub mod t3n_storage;

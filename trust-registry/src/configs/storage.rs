@@ -1,6 +1,9 @@
 use tracing::{info, warn};
 
-use super::{Configs, loaders::environment::*};
+use super::{
+    Configs,
+    loaders::{environment::*, load_setting},
+};
 
 pub const DEFAULT_TRUST_REGISTRY_FILE_PATH: &str = "trust_records.csv";
 pub const DEFAULT_TRUST_REGISTRY_UPDATE_INTERVAL_SEC: u64 = 60;
@@ -14,6 +17,8 @@ pub enum TrustStorageBackend {
     Redis,
     /// Embedded fjall LSM store (compiled with `--features storage-fjall`).
     Fjall,
+    /// A T3N node (compiled with `--features storage-t3n`).
+    T3n,
 }
 
 pub const DEFAULT_FJALL_PATH: &str = "./trust_records.fjall";
@@ -138,6 +143,31 @@ impl Default for FjallStorageConfig {
         Self {
             path: DEFAULT_FJALL_PATH.to_string(),
         }
+    }
+}
+
+/// The T3N node holding the records, and the agent that reads and writes them.
+#[derive(Clone, Default)]
+pub struct T3nStorageConfig {
+    /// The node's base URL; the registry calls `<node_url>/api/invoke`.
+    pub node_url: String,
+    /// The organisation the records belong to, `did:t3n:...`.
+    pub organisation_did: String,
+    /// The version of `tee:trust-registry` registered on the node. The node
+    /// runs exactly the version a call names.
+    pub contract_version: String,
+    /// The API key of an agent the organisation listed as a registrar.
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for T3nStorageConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("T3nStorageConfig")
+            .field("node_url", &redact_url_credentials(&self.node_url))
+            .field("organisation_did", &self.organisation_did)
+            .field("contract_version", &self.contract_version)
+            .field("api_key", &REDACTED)
+            .finish()
     }
 }
 
@@ -284,6 +314,7 @@ pub struct StorageConfig {
     pub file_storage_config: FileStorageConfig,
     pub redis_storage_config: RedisStorageConfig,
     pub fjall_storage_config: FjallStorageConfig,
+    pub t3n_storage_config: T3nStorageConfig,
     pub storage_backend: TrustStorageBackend,
     /// The record of accepted document identifiers, whichever backend holds
     /// it.
@@ -291,7 +322,7 @@ pub struct StorageConfig {
 }
 
 /// The values `TR_STORAGE_BACKEND` accepts, for error messages.
-const ACCEPTED_BACKENDS: &str = "'csv', 'dynamodb' (or 'ddb'), 'redis', 'fjall'";
+const ACCEPTED_BACKENDS: &str = "'csv', 'dynamodb' (or 'ddb'), 'redis', 'fjall', 't3n'";
 
 /// Parse a `TR_STORAGE_BACKEND` value. Unset or blank means `csv`; anything
 /// that is not one of the accepted names is an error naming the variable, so a
@@ -305,6 +336,7 @@ pub fn parse_storage_backend(raw: Option<&str>) -> Result<TrustStorageBackend, S
         "dynamodb" | "ddb" => Ok(TrustStorageBackend::DynamoDb),
         "redis" => Ok(TrustStorageBackend::Redis),
         "fjall" => Ok(TrustStorageBackend::Fjall),
+        "t3n" => Ok(TrustStorageBackend::T3n),
         _ => Err(format!(
             "TR_STORAGE_BACKEND must be one of {ACCEPTED_BACKENDS} (got '{raw}'); \
              unset means 'csv'"
@@ -387,6 +419,37 @@ impl FjallStorageConfig {
     }
 }
 
+impl T3nStorageConfig {
+    /// `T3N_API_KEY` is a loader URI (`file:///run/secrets/t3n-key`) or the key
+    /// itself.
+    async fn from_env() -> Result<Self, String> {
+        let required = |name: &str| {
+            non_empty_env(name)
+                .ok_or_else(|| format!("Required environment variable '{name}' is not set"))
+        };
+        let node_url = required("T3N_NODE_URL")?;
+        if !url::Url::parse(&node_url).is_ok_and(|url| matches!(url.scheme(), "http" | "https")) {
+            return Err(format!(
+                "T3N_NODE_URL must be an http or https URL (got '{}')",
+                redact_url_credentials(&node_url)
+            ));
+        }
+        let organisation_did = required("T3N_ORGANISATION_DID")?;
+        let contract_version = required("T3N_CONTRACT_VERSION")?;
+        let api_key = load_setting("T3N_API_KEY", &required("T3N_API_KEY")?).await?;
+        let api_key = api_key.trim();
+        if api_key.is_empty() {
+            return Err("T3N_API_KEY must not be empty".to_string());
+        }
+        Ok(T3nStorageConfig {
+            node_url,
+            organisation_did,
+            contract_version,
+            api_key: api_key.to_string(),
+        })
+    }
+}
+
 /// Each sub-config loads its own settings only when `TR_STORAGE_BACKEND`
 /// selects it, and the default value otherwise.
 macro_rules! load_when_selected {
@@ -424,6 +487,11 @@ load_when_selected!(
     TrustStorageBackend::Fjall,
     FjallStorageConfig::from_env()
 );
+load_when_selected!(
+    T3nStorageConfig,
+    TrustStorageBackend::T3n,
+    T3nStorageConfig::from_env().await?
+);
 
 #[async_trait::async_trait]
 impl Configs for StorageConfig {
@@ -452,6 +520,10 @@ impl Configs for StorageConfig {
                 config.fjall_storage_config = FjallStorageConfig::from_env();
                 config.fjall_storage_config.path.clone()
             }
+            TrustStorageBackend::T3n => {
+                config.t3n_storage_config = T3nStorageConfig::from_env().await?;
+                redact_url_credentials(&config.t3n_storage_config.node_url)
+            }
         };
         info!(backend = ?storage_backend, location = %location, "trust record storage selected");
         Ok(config)
@@ -477,6 +549,10 @@ mod tests {
         "DDB_USE_TEST_CREDENTIALS",
         "REDIS_URL",
         "TR_FJALL_PATH",
+        "T3N_NODE_URL",
+        "T3N_ORGANISATION_DID",
+        "T3N_CONTRACT_VERSION",
+        "T3N_API_KEY",
         "TR_DEDUP_RETENTION_SEC",
         "TR_DEDUP_IN_FLIGHT_LEASE_SEC",
         "TR_DEDUP_MAX_ENTRIES",
@@ -502,6 +578,7 @@ mod tests {
             ("ddb", TrustStorageBackend::DynamoDb),
             (" redis ", TrustStorageBackend::Redis),
             ("fjall", TrustStorageBackend::Fjall),
+            ("t3n", TrustStorageBackend::T3n),
         ] {
             assert_eq!(parse_storage_backend(Some(raw)), Ok(expected), "{raw}");
         }
@@ -627,6 +704,40 @@ mod tests {
         unsafe { std::env::set_var("DYNAMODB_ENDPOINT", "http://127.0.0.1:8000") };
         let err = StorageConfig::load().await.expect_err("conflict");
         assert!(err.to_string().contains("DYNAMODB_ENDPOINT"), "{err}");
+        clear_storage_env();
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn t3n_settings_are_required_and_the_key_is_read_and_redacted() {
+        clear_storage_env();
+        let key_file = tempfile::NamedTempFile::new().expect("key file");
+        std::fs::write(&key_file, "s3cr3t-key\n").expect("write key");
+        let settings = [
+            ("T3N_NODE_URL", "https://node.example".to_string()),
+            ("T3N_ORGANISATION_DID", "did:t3n:org".to_string()),
+            ("T3N_CONTRACT_VERSION", "1.0.0".to_string()),
+            (
+                "T3N_API_KEY",
+                format!("file://{}", key_file.path().display()),
+            ),
+        ];
+        unsafe { std::env::set_var("TR_STORAGE_BACKEND", "t3n") };
+        for (name, value) in &settings {
+            let err = StorageConfig::load().await.expect_err(name);
+            assert!(err.to_string().contains(name), "{name}: {err}");
+            unsafe { std::env::set_var(name, value) };
+        }
+        let t3n = StorageConfig::load()
+            .await
+            .expect("loads")
+            .t3n_storage_config;
+        assert_eq!(t3n.api_key, "s3cr3t-key");
+        assert!(!format!("{t3n:?}").contains("s3cr3t-key"), "{t3n:?}");
+
+        unsafe { std::env::set_var("T3N_NODE_URL", "node.example:3000") };
+        let err = StorageConfig::load().await.expect_err("not an http URL");
+        assert!(err.to_string().contains("T3N_NODE_URL"), "{err}");
         clear_storage_env();
     }
 

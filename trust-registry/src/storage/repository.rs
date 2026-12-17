@@ -59,7 +59,8 @@ impl UnreadableRecord {
     not(any(
         feature = "storage-redis",
         feature = "storage-ddb",
-        feature = "storage-fjall"
+        feature = "storage-fjall",
+        feature = "storage-t3n"
     )),
     allow(dead_code)
 )]

@@ -179,6 +179,7 @@ jobs:
           # feature over the defaults.
           lint -p trust-registry --no-default-features
           lint -p trust-registry --no-default-features --features storage-fjall
+          lint -p trust-registry --no-default-features --features storage-t3n
           lint -p trust-registry --features tsp
           lint -p trust-registry --features vta
           lint -p trust-registry --features dev-tools
@@ -262,6 +263,7 @@ jobs:
           t -p trust-registry --features tsp
           t -p trust-registry --features vta
           t -p trust-registry --no-default-features --features storage-fjall
+          t -p trust-registry --no-default-features --features storage-t3n
   docker:
     # Builds the image as `docker compose up --build` does and checks the
     # container comes up healthy (REST only, CSV sample data).

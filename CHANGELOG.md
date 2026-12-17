@@ -187,6 +187,11 @@ From 0.27 on, releases follow [RELEASES.md](RELEASES.md): new entries go under
 
 ### Added
 
+- **Trust records can be kept in a T3N node** (`trust-registry`, feature
+  `storage-t3n`, off by default): `TR_STORAGE_BACKEND=t3n` with `T3N_NODE_URL`,
+  `T3N_ORGANISATION_DID`, `T3N_CONTRACT_VERSION` and `T3N_API_KEY`. Public API:
+  `TrustStorageBackend::T3n`, `configs::T3nStorageConfig`,
+  `StorageConfig::t3n_storage_config`.
 - **Hybrid post-quantum DIDComm.** A profile with an ML-KEM-768 or
   ML-KEM-1024 key opts the registry in to the hybrid envelope (X25519 and
   ML-KEM together): the DID document lists its ML-KEM keys under

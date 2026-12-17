@@ -19,7 +19,7 @@ pub use query_access::{JwtQueryAuth, QueryAccess};
 pub use server::{DEFAULT_CAPABILITY_STATE_PATH, ServerConfig};
 pub use storage::{
     DynamoDbStorageConfig, FileStorageConfig, FjallStorageConfig, MessageIdStoreConfig,
-    RedisStorageConfig, StorageConfig, TrustStorageBackend,
+    RedisStorageConfig, StorageConfig, T3nStorageConfig, TrustStorageBackend,
 };
 
 /// Load a configuration section from the process environment.

@@ -106,6 +106,25 @@ pub(crate) fn dynamodb_test_endpoint() -> Option<String> {
     service_url("TR_TEST_DYNAMODB_ENDPOINT", "DynamoDB")
 }
 
+/// The T3N node the T3N tests run against: `TR_TEST_T3N_NODE_URL`, with
+/// `TR_TEST_T3N_ORGANISATION_DID`, `TR_TEST_T3N_CONTRACT_VERSION` and
+/// `TR_TEST_T3N_API_KEY` beside it. `None` when the URL is unset. CI has no
+/// node, so `TR_TEST_REQUIRE_SERVICES` does not ask for one.
+#[cfg(feature = "storage-t3n")]
+pub(crate) fn t3n_test_config() -> Option<crate::configs::T3nStorageConfig> {
+    let Ok(node_url) = std::env::var("TR_TEST_T3N_NODE_URL") else {
+        eprintln!("SKIPPED: T3N storage test not run because TR_TEST_T3N_NODE_URL is unset");
+        return None;
+    };
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is unset"));
+    Some(crate::configs::T3nStorageConfig {
+        node_url,
+        organisation_did: var("TR_TEST_T3N_ORGANISATION_DID"),
+        contract_version: var("TR_TEST_T3N_CONTRACT_VERSION"),
+        api_key: var("TR_TEST_T3N_API_KEY"),
+    })
+}
+
 fn service_url(variable: &str, service: &str) -> Option<String> {
     match std::env::var(variable) {
         Ok(url) if !url.trim().is_empty() => Some(url),

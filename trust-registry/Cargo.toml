@@ -241,6 +241,8 @@ storage-ddb = [
 ]
 # Redis store.
 storage-redis = ["dep:redis"]
+# Trust records in a T3N node, over HTTP. Uses the always-present reqwest.
+storage-t3n = []
 
 # `aws_secrets://` and `aws_parameter_store://` config-loader URI schemes. With
 # this off, those schemes are rejected with a message naming the feature; the

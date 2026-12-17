@@ -18,7 +18,8 @@ use crate::{
         feature = "storage-csv",
         feature = "storage-ddb",
         feature = "storage-redis",
-        feature = "storage-fjall"
+        feature = "storage-fjall",
+        feature = "storage-t3n"
     ),
     allow(dead_code)
 )]
@@ -54,7 +55,8 @@ impl TrustStorageRepoFactory {
             feature = "storage-csv",
             feature = "storage-ddb",
             feature = "storage-redis",
-            feature = "storage-fjall"
+            feature = "storage-fjall",
+            feature = "storage-t3n"
         )),
         allow(unreachable_code, unused_variables)
     )]
@@ -112,6 +114,16 @@ impl TrustStorageRepoFactory {
                     }
                     #[cfg(not(feature = "storage-fjall"))]
                     return Err(backend_not_compiled("fjall", "storage-fjall"));
+                }
+                TrustStorageBackend::T3n => {
+                    #[cfg(feature = "storage-t3n")]
+                    {
+                        Arc::new(crate::storage::adapters::t3n_storage::T3nStorage::new(
+                            &self.config.storage_config.t3n_storage_config,
+                        )?)
+                    }
+                    #[cfg(not(feature = "storage-t3n"))]
+                    return Err(backend_not_compiled("t3n", "storage-t3n"));
                 }
             };
 

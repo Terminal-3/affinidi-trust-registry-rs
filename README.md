@@ -63,6 +63,7 @@ with a bearer token from the configured issuer, or no one: see
   - [Secret-store backends (`secrets-*`)](#secret-store-backends-secrets-)
   - [DynamoDB storage (`storage-ddb`)](#dynamodb-storage-storage-ddb)
   - [Embedded fjall storage (`storage-fjall`)](#embedded-fjall-storage-storage-fjall)
+  - [T3N node storage (`storage-t3n`)](#t3n-node-storage-storage-t3n)
   - [CSV file storage](#csv-file-storage)
   - [Storage key layout](#storage-key-layout)
 - [Environment Variables](#environment-variables)
@@ -154,6 +155,7 @@ This ensures **security**, **compliance**, and **interoperability** across decen
   - AWS DynamoDB
   - Redis
   - Embedded [fjall](https://github.com/fjall-rs/fjall) LSM store (behind the `storage-fjall` feature)
+  - A T3N node (behind the `storage-t3n` feature)
 
 - **Trust Tasks & transports** _(optional)_: Every Trust Registry operation is also modelled as a versioned [Trust Task](https://trusttasks.org) (`registry/*`) that verifiers and communities (VTC/OpenVTC) can invoke over DIDComm or TSP (HTTP carries the two public queries only). See [Trust Tasks, Transports & Identity](#trust-tasks-transports--identity).
 
@@ -908,6 +910,7 @@ default (the first six rows); everything else is opt-in.
 | `tsp`            |         | [TSP](https://trustoverip.github.io/tswg-tsp-specification/) transport binding for the `registry/*` Trust Tasks.              |
 | `vta`            |         | Fetch the Trust Registry DID + keys from a Verifiable Trust Agent at startup; enables the `registry/did/rotate` admin task.   |
 | `storage-fjall`  |         | Embedded fjall LSM storage backend for trust records (`TR_STORAGE_BACKEND=fjall`).                                            |
+| `storage-t3n`    |         | T3N node storage backend for trust records (`TR_STORAGE_BACKEND=t3n`).                                                        |
 | `secrets-aws`    |         | AWS Secrets Manager backend for the identity secret store.                                                                    |
 | `secrets-gcp`    |         | GCP Secret Manager backend.                                                                                                   |
 | `secrets-azure`  |         | Azure Key Vault backend.                                                                                                      |
@@ -1382,6 +1385,29 @@ it is acknowledged, so an acknowledged write survives a host crash or power
 loss, not only a process crash. Records use the shared
 [storage key layout](#storage-key-layout).
 
+### T3N node storage (`storage-t3n`)
+
+With `--features storage-t3n` and `TR_STORAGE_BACKEND=t3n`, trust records are kept
+in a T3N node. Every read and write is one `POST /api/invoke` of the node's
+`tee:trust-registry` contract, which keeps the records apart by organisation.
+
+Before the first start, an administrator of the organisation creates an agent
+for the registry and lists it with the contract's `set-registrars`. Its API key
+goes into `T3N_API_KEY`. The variables are listed under
+[Trust record storage](#trust-record-storage).
+
+- The agent pays for its calls. With no balance left the registry answers no
+  query.
+- A query is one call, and so is each `/health` storage check. The node limits
+  calls per client address (`admin_rate_limit`); size that limit to the expected
+  query rate.
+- A call that fails or times out is an error, never "no record". Writes are not
+  retried.
+- The node keeps records only. The
+  [record of accepted documents](#record-of-accepted-documents) is kept in
+  process memory and the capability state in its local file, so run one replica
+  of a registry that takes writes.
+
 ### CSV file storage
 
 The CSV backend (`TR_STORAGE_BACKEND=csv`, the default) keeps the records in
@@ -1536,7 +1562,7 @@ none of these variables reach it.
 
 | Variable | Description | Required / default |
 | -------- | ----------- | ------------------ |
-| `TR_STORAGE_BACKEND` | Storage backend for trust records: `csv`, `dynamodb` (or `ddb`), `redis`, or `fjall` (with the `storage-fjall` feature). Matched case-insensitively. Any other value stops startup; it never falls back to CSV. The selected backend and its location are logged at startup. | default: `csv` |
+| `TR_STORAGE_BACKEND` | Storage backend for trust records: `csv`, `dynamodb` (or `ddb`), `redis`, `fjall` (with the `storage-fjall` feature), or `t3n` (with the `storage-t3n` feature). Matched case-insensitively. Any other value stops startup; it never falls back to CSV. The selected backend and its location are logged at startup. | default: `csv` |
 | `FILE_STORAGE_PATH` | CSV file the `csv` backend reads. | default: `trust_records.csv` (relative to the working directory) |
 | `FILE_STORAGE_UPDATE_INTERVAL_SEC` | How often, in seconds, the `csv` backend checks the file for changes and reloads it. A positive whole number. | default: `60` |
 | `DDB_TABLE_NAME` | DynamoDB table (see [DynamoDB storage](#dynamodb-storage-storage-ddb) for its schema). | **Required** when `TR_STORAGE_BACKEND=dynamodb` |
@@ -1546,9 +1572,13 @@ none of these variables reach it.
 | `DDB_USE_TEST_CREDENTIALS` | `true` to use the SDK's static test credentials, for DynamoDB Local / LocalStack only. Never inferred from the endpoint. | default: `false` |
 | `REDIS_URL` | Redis connection URL. Format: `redis://host:port` or `redis://username:password@host:port/db`. | **Required** when `TR_STORAGE_BACKEND=redis` |
 | `TR_FJALL_PATH` | Directory for the embedded fjall keyspace. | default: `./trust_records.fjall` |
+| `T3N_NODE_URL` | Base URL of the T3N node; the registry calls `<url>/api/invoke`. | **Required** when `TR_STORAGE_BACKEND=t3n` |
+| `T3N_ORGANISATION_DID` | The organisation the records belong to, `did:t3n:...`. | **Required** when `TR_STORAGE_BACKEND=t3n` |
+| `T3N_CONTRACT_VERSION` | Version of the `tee:trust-registry` contract registered on the node. The node runs exactly this version, so change it when the contract is upgraded. | **Required** when `TR_STORAGE_BACKEND=t3n` |
+| `T3N_API_KEY` | API key of an agent the organisation listed as a registrar: the key itself, or a loader URI (`file://`, `aws_secrets://`, `aws_parameter_store://`). | **Required** when `TR_STORAGE_BACKEND=t3n` |
 | `TR_DEDUP_RETENTION_SEC` | How long, in seconds, the [record of accepted documents](#record-of-accepted-documents) keeps a write's outcome for replay. At least `360` (the write acceptance window plus clock skew), at most `86400` (one day). | default: `420` |
 | `TR_DEDUP_IN_FLIGHT_LEASE_SEC` | How long, in seconds, a claim on a document being executed is honoured before another copy may take it. At least `60` (the 30 s DIDComm handler timeout plus twice the 15 s margin the registry keeps before the lease lapses) and less than `300` (the acceptance window). | default: `120` |
-| `TR_DEDUP_MAX_ENTRIES` | Most documents the record holds at once, when it is kept in process memory (CSV and in-memory backends, and fjall's index). A positive whole number. | default: `100000` |
+| `TR_DEDUP_MAX_ENTRIES` | Most documents the record holds at once, when it is kept in process memory (CSV, T3N and in-memory backends, and fjall's index). A positive whole number. | default: `100000` |
 | `TR_DEDUP_MAX_ENTRIES_PER_ISSUER` | Most documents one issuer may hold in a record kept in process memory. At least `1`, at most `TR_DEDUP_MAX_ENTRIES`. | default: `10000` |
 
 #### DIDComm, TSP and the registry's DID

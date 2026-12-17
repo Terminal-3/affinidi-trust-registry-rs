@@ -14,6 +14,7 @@ them (`.github/workflows/checks.yaml`).
 | `trust-registry` `http_integration_test` | `cargo test -p trust-registry --test http_integration_test` | a running registry at `LISTEN_ADDRESS` from `.env.test` |
 | `trust-registry` `didcomm_integration_test`, `didcomm_server_test` | `cargo test -p trust-registry --test didcomm_integration_test --test didcomm_server_test` | `.env.test` from `setup-trust-registry … --with-test-identities`, a reachable mediator, and (for `didcomm_integration_test`) a running registry |
 | `trust-registry` storage conformance (Redis, DynamoDB) | `TR_TEST_REDIS_URL=redis://127.0.0.1:6379/15 TR_TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:4566 cargo test -p trust-registry --all-features --lib conformance` | Redis and/or LocalStack DynamoDB; a backend whose variable is unset is skipped (printed as SKIPPED), and `TR_TEST_REQUIRE_SERVICES=true` turns a skip into a failure |
+| `trust-registry` storage conformance (T3N) | `TR_TEST_T3N_NODE_URL=... TR_TEST_T3N_ORGANISATION_DID=... TR_TEST_T3N_CONTRACT_VERSION=... TR_TEST_T3N_API_KEY=... cargo test -p trust-registry --features storage-t3n --lib t3n_storage` | A T3N node with `tee:trust-registry` registered and a registrar's API key; skipped when the URL is unset. The suite makes more calls a minute than the node's default `admin_rate_limit` admits |
 | `trust-registry` `mediator_e2e` | `cargo test -p trust-registry --test mediator_e2e -- --ignored --nocapture` | Docker (starts Redis and the mediator image); `#[ignore]`d by default, see the module docs for its environment variables |
 | `test-trust-registry` mediator tests | `cargo test -p test-trust-registry --features tsp -- --include-ignored` (`tsp` implies `mediator`) | Redis on `127.0.0.1:6379` for the in-process test mediator, and a heavy build; the routed round-trips are `#[ignore]`d |
 
@@ -37,7 +38,7 @@ accounts.
 ## Storage backend
 
 `TR_STORAGE_BACKEND` selects the registry's backend: `csv` (default), `ddb`
-(or `dynamodb`), `redis`, or `fjall` (with the `storage-fjall` feature).
+(or `dynamodb`), `redis`, `fjall` (with the `storage-fjall` feature), or `t3n` (with `storage-t3n`).
 `.env.test` sets it; `run_tests.sh --storage-backend` overrides it.
 
 ## Using `run_tests.sh`
@@ -96,7 +97,7 @@ file instead of HTML.
   `Cargo.toml` declares;
 - `test-features`: the unit tests of `trql-client` with no transport, `didcomm`
   only and `tsp` only, and of `trust-registry` without default features, with
-  `storage-fjall`, `tsp` and `vta`;
+  `storage-fjall`, `storage-t3n`, `tsp` and `vta`;
 - `docker`: builds `trust-registry/Dockerfile` and checks the container
   answers `/health`;
 - the test suite: the registry is started against the CI mediator, then
